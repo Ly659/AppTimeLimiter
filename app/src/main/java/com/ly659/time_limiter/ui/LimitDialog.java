@@ -136,7 +136,7 @@ public class LimitDialog {
         return best;
     }
 
-    private static int dp(Context ctx, int v) {
+    private static int dp2px(Context ctx, int v) {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
     }
 
