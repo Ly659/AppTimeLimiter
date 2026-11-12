@@ -30,7 +30,6 @@ public class RuleAdapter extends RecyclerView.Adapter<RuleAdapter.VH> {
 
         void onEdit(Rule rule);
 
-        void onResetUsage(Rule rule);
     }
 
     private final Context ctx;
@@ -122,10 +121,6 @@ public class RuleAdapter extends RecyclerView.Adapter<RuleAdapter.VH> {
             toggle.setOnCheckedChangeListener((b, checked) -> listener.onToggle(r, checked));
 
             itemView.setOnClickListener(v -> listener.onEdit(r));
-            itemView.setOnLongClickListener(v -> {
-                listener.onResetUsage(r);
-                return true;
-            });
 
             float alpha = r.enabled ? 1f : 0.5f;
             label.setAlpha(alpha);

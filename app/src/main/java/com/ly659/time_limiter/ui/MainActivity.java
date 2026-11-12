@@ -80,13 +80,6 @@ public class MainActivity extends AppCompatActivity {
                 showEditDialog(rule);
             }
 
-            @Override
-            public void onResetUsage(Rule rule) {
-                repo.resetUsage(MainActivity.this, rule.packageName);
-                repo.clearCooldown(MainActivity.this, rule.packageName);
-                refresh();
-                Toast.makeText(MainActivity.this, "已重置今日用量", Toast.LENGTH_SHORT).show();
-            }
         });
         rv.setAdapter(adapter);
 
