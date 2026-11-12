@@ -36,10 +36,18 @@ import com.ly659.time_limiter.util.NotificationHelper;
 import com.ly659.time_limiter.util.TimeFormat;
 
 /**
- * 守护服务：
- * 1. 轮询前台应用，发现目标 App 时开始计时
- * 2. 常驻通知显示剩余时间（秒级刷新，带手动结束按钮）
- * 3. 时长用尽时弹窗提醒并强制退出目标 App，进入冷却期
+ * 后台守护服务，该服务包括本软件的核心功能。<br>
+ * <br>
+ * 一、核心业务逻辑：<br>
+ *      1. 轮询前台应用，发现目标 App 时开始计时；<br>
+ *      2. 常驻通知显示剩余时间（秒级刷新，带手动结束按钮）；<br>
+ *      3. 时长用尽时弹窗提醒并强制退出目标 App，进入冷却期；<br>
+ * <br>
+ * 二、服务生命周期：<br>
+ *      1. 创建服务：当“限制的应用列表”有至少一个App，且”使用守护”总开关打开；<br>
+ *      2. 销毁服务：关闭“使用守护”总开关。<br>
+ * <br>
+ *
  */
 public class GuardService extends Service {
 
@@ -49,7 +57,7 @@ public class GuardService extends Service {
     public static final String ACTION_FINISH_SESSION = "com.ly659.time_limiter.action.FINISH_SESSION";
     public static final String ACTION_TICK_ONCE = "com.ly659.time_limiter.action.TICK_ONCE";
 
-    /** 前台检测轮询间隔 */
+    /** 前台检测App剩余时间的轮询间隔 */
     private static final long POLL_INTERVAL_MS = 700;
     /** 通知刷新间隔（秒级） */
     private static final long NOTIFY_INTERVAL_MS = 1000;
@@ -58,7 +66,9 @@ public class GuardService extends Service {
     /** 与 UsageStats 对账的时间窗口（必须大于对账间隔 15s） */
     private static final long REALIGN_WINDOW_MS = 60 * 1000L;
 
-    private static volatile boolean running = false;
+    /** 标记此服务是否启动。
+     * 仅第一次启动服务前（没有被杀掉重新启动）以及服务销毁后，此值为假。 */
+    private static volatile boolean isRunning = false;
 
     private Handler handler;
     private LimitRepository repo;
@@ -66,7 +76,7 @@ public class GuardService extends Service {
     private ActivityManager am;
     private WindowManager windowManager;
 
-    /** 当前正在使用的目标 App（null 表示没有） */
+    /** 当前正在使用的目标 App 包名（null 表示没有） */
     private String currentPkg;
     private String currentLabel;
     private long sessionStartElapsed;
@@ -83,7 +93,7 @@ public class GuardService extends Service {
     private long lastBlockAt;
 
     public static boolean isRunning() {
-        return running;
+        return isRunning;
     }
 
     public static void start(Context ctx) {
@@ -106,8 +116,8 @@ public class GuardService extends Service {
         ctx.startService(i);
     }
 
-    // ---------------------------------------------------------------- 生命周期
 
+    // ========================= 生命周期方法 ========================== //
     @Override
     public void onCreate() {
         super.onCreate();
@@ -122,41 +132,51 @@ public class GuardService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // intent为null说明服务不是第一次启动了（而是系统杀掉后自动重启）
         String action = intent == null ? ACTION_START : intent.getAction();
 
-        if (ACTION_STOP.equals(action)) {
+        // 关闭服务
+        if (ACTION_STOP.equals(action)) {   // 规避空指针，这里调用常量的equals方法
             stopSelfSafely();
             return START_NOT_STICKY;
         }
+        // 结束当前会话（用户手动选择停止被限制的App使用）
         if (ACTION_FINISH_SESSION.equals(action)) {
             finishCurrentSession(true);
             return START_STICKY;
         }
 
-        // 先进入前台，避免 ANR / 被系统拒绝
+        // 构建通知对象（提升前台服务需要）
         Notification n = NotificationHelper.buildGuardNotification(this, null, 0, 0, false);
+        // 提升为前台服务
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Android 14 及以上：需要指定前台服务类型
             startForeground(NotificationHelper.ID_GUARD, n,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
+            // Android 14 以下
             startForeground(NotificationHelper.ID_GUARD, n);
         }
 
-        if (!running) {
-            running = true;
+        // 1. 当前是第一次启动：初始化，使服务正式启动
+        if (!isRunning) {
+            isRunning = true;
             Log.i(TAG, "service started");
-            handler.removeCallbacks(tickRunnable);
-            handler.post(tickRunnable);
+            handler.removeCallbacks(tickRunnable);  // 删除已经存在的任务，避免任务重叠
+            handler.post(tickRunnable);             // 新增后台任务，监控目标App（核心功能）
         }
+        // 2. 当前是被结束了一次后重新启动：
         if (ACTION_TICK_ONCE.equals(action)) {
-            handler.post(tickRunnable);
+            handler.post(tickRunnable);             // 重新新增后台任务
         }
+
+        // 服务被杀后，自动重新启动（即重新调用此方法，新传入的intent参数为null）
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        running = false;
+        isRunning = false;
         handler.removeCallbacksAndMessages(null);
         if (currentPkg != null) {
             commitUsage();
@@ -180,17 +200,17 @@ public class GuardService extends Service {
             Intent restart = new Intent(this, GuardService.class).setAction(ACTION_START);
             PendingIntent pi = PendingIntent.getService(this, 99, restart,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            android.app.AlarmManager amgr =
+            android.app.AlarmManager alarmMgr =
                     (android.app.AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (amgr != null) {
-                amgr.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 1000, pi);
+            if (alarmMgr != null) {
+                alarmMgr.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 1000, pi);
             }
         }
     }
 
     private void stopSelfSafely() {
         if (currentPkg != null) commitUsage();
-        running = false;
+        isRunning = false;
         dismissOverlay();
         NotificationHelper.cancel(this, NotificationHelper.ID_GUARD);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -201,8 +221,10 @@ public class GuardService extends Service {
         stopSelf();
     }
 
-    // ---------------------------------------------------------------- 主循环
 
+    // =========================== 主循环 =========================== //
+
+    // 核心代码！！！用于后台循环检查所有限制的App，并在已经用完使用时间时关闭
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
@@ -211,25 +233,27 @@ public class GuardService extends Service {
             } catch (Exception e) {
                 Log.e(TAG, "tick error", e);
             }
+
+            // 隔POLL_INTERVAL_MS后再重新执行此Runnable
             handler.postDelayed(this, POLL_INTERVAL_MS);
         }
     };
 
     private void tick() {
         long now = System.currentTimeMillis();
-        boolean screenOn = isScreenOn();
+        boolean isScreenOn = isScreenOn();
 
         // 屏幕熄灭时不计时：把当前会话的计时基准往后推
-        if (!screenOn) {
+        if (!isScreenOn) {
             if (currentPkg != null) {
                 sessionStartElapsed = SystemClock.elapsedRealtime();
             }
         }
 
-        String fg = screenOn ? getForegroundPackage() : null;
+        String fg = isScreenOn ? getForegroundPackage() : null;
 
         // 1. 累计用量
-        if (currentPkg != null && screenOn) {
+        if (currentPkg != null && isScreenOn) {
             long elapsed = SystemClock.elapsedRealtime();
             long tickMs = elapsed - sessionStartElapsed;
             if (tickMs < 0) tickMs = 0;
@@ -246,14 +270,14 @@ public class GuardService extends Service {
             }
         }
 
-        // 2. 前台应用变化处理
+        // 2. 前台应用变化（用户切换应用）的处理
         if (fg != null && !fg.equals(lastForeground)) {
             onForegroundChanged(fg);
             lastForeground = fg;
         }
 
         // 3. 判断是否该拦截
-        // 冷却期内任何时刻再次看到目标 App 都要踢出
+        // 冷却期内任何时刻再次看到目标 App 都要直接踢出
         if (fg != null) {
             Rule fgRule = repo.findRule(fg);
             if (fgRule != null && fgRule.enabled) {
@@ -283,13 +307,19 @@ public class GuardService extends Service {
         }
     }
 
+    /**
+     * 用户切换前台应用时（例如：从桌面打开App，或切到后台等）的判断和处理逻辑。
+     * @param fg 切换后，新前台应用的包名
+     */
     private void onForegroundChanged(String fg) {
+        // 尝试获取该新前台App的限制规则
         Rule rule = repo.findRule(fg);
         boolean target = rule != null && rule.enabled;
 
+        // 1. 如果新App不是被限制的App：说明用户暂停使用限制的App，停止计时
         if (!target) {
             if (currentPkg != null) {
-                Log.i(TAG, "session end by switch: " + currentPkg);
+                Log.i(TAG, "session end by switch or setting changes: " + currentPkg);
                 commitUsage();
                 clearSession();
             }
@@ -297,21 +327,23 @@ public class GuardService extends Service {
             return;
         }
 
+        // 2. 如果新App是限制的App：说明用户开始使用被限制的App
+        //    需要进一步判断当前能不能继续使用
         long now = System.currentTimeMillis();
         UsageState st = repo.getState(this, fg);
 
-        // 冷却期内打开 → 立即踢出
+        // （1）冷却期内打开 → 立即踢出
         if (st.isCoolingDown(now)) {
             forceKick(fg, rule);
             return;
         }
-        // 今日额度已用尽 → 立即踢出
+        // （2）今日额度已用尽 → 立即踢出
         if (st.usedMs >= rule.dailyLimitMs) {
             onLimitReached(fg, rule);
             return;
         }
 
-        // 开始计时
+        // （3）还有剩余使用时间：继续开始计时
         if (currentPkg != null && !currentPkg.equals(fg)) {
             commitUsage();
         }
@@ -332,7 +364,7 @@ public class GuardService extends Service {
         overlayUserClosed = false;
     }
 
-    /** 是否处于亮屏状态 */
+    /** 返回手机是否处于亮屏状态。 */
     private boolean isScreenOn() {
         try {
             android.os.PowerManager pm =
@@ -501,7 +533,9 @@ public class GuardService extends Service {
         }
     }
 
-    /** 把目标 App 切到桌面，等效于关闭 */
+    /** 把目标 App 返回到桌面。
+     * @param pkg 目标App的包名。
+     */
     private void kickApp(String pkg) {
         try {
             // 1. 尝试 finishAndRemoveTask（部分系统生效）
@@ -515,7 +549,9 @@ public class GuardService extends Service {
         if (pkg != null) lastForeground = null; // 触发下一轮重新判定
     }
 
-    /** 提前结束本轮：用户点通知栏的“结束使用” */
+    /** 调用此方法，提前结束本轮后台服务（用户点了通知栏的“结束使用” ）
+     * @param userTriggered 该操作是否由用户触发
+     */
     private void finishCurrentSession(boolean userTriggered) {
         if (currentPkg != null) {
             commitUsage();
