@@ -375,6 +375,9 @@ public class GuardService extends Service {
         }
     }
 
+    /**
+     * 计算从上一次调用此方法到现在，currentPkg对应App的使用时长，校验合法后存入repo。
+     */
     private void commitUsage() {
         if (currentPkg == null) return;
         long elapsed = SystemClock.elapsedRealtime();

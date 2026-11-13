@@ -201,7 +201,10 @@ public class LimitRepository {
         saveState(pkg, s);
     }
 
-    /** 进入冷却期 */
+    /** 调用此方法，进入单次使用时长用完后的冷静期。
+     * @param pkg 目标App包名
+     * @param untilMillis 冷静期结束的时间戳
+     */
     public synchronized void setCooldown(Context ctx, String pkg, long untilMillis) {
         UsageState s = loadState(ctx, pkg);
         s.cooldownUntil = untilMillis;
