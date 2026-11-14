@@ -36,18 +36,23 @@ public class LimitDialog {
     private static final int LIMIT_MAX = 480;
     private static final int LIMIT_STEP = 5;
 
-    /** 冷却间隔候选（分钟） */
+    /** 冷却期时长候选（分钟） */
     private static final int[] COOLDOWN_CHOICES = {
             1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480
     };
+    /** 单次使用时间候选（分钟） */
+    private static final int[] ONCE_LIMIT_CHOICES = {
+            1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120
+    };
+
 
     public static void show(Context ctx, Rule rule, OnSaved onSaved, OnDelete onDelete) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(ctx, 24);
-        root.setPadding(pad, dp(ctx, 8), pad, 0);
+        int pad = dp2px(ctx, 24);
+        root.setPadding(pad, dp2px(ctx, 8), pad, 0);
 
-        // ---- 每日可用时长
+        // ========== 每日可用时长 滑动条 ========== //
         TextView tvLimit = new TextView(ctx);
         tvLimit.setTextSize(16);
         tvLimit.setTextColor(ctx.getColor(R.color.text_primary));
@@ -59,13 +64,13 @@ public class LimitDialog {
         limitMin = Math.round(limitMin / (float) LIMIT_STEP) * LIMIT_STEP;
         limitMin = Math.max(LIMIT_MIN, Math.min(LIMIT_MAX, limitMin));
         sbLimit.setProgress((limitMin - LIMIT_MIN) / LIMIT_STEP);
-        tvLimit.setText(String.format(Locale.CHINA, "每天最多使用：%s", TimeFormat.human(limitMin * 60000L)));
+        tvLimit.setText(String.format(Locale.CHINA, "每天最大使用时间：%s", TimeFormat.human(limitMin * 60000L)));
 
         sbLimit.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 int minutes = LIMIT_MIN + progress * LIMIT_STEP;
-                tvLimit.setText(String.format(Locale.CHINA, "每天最多使用：%s",
+                tvLimit.setText(String.format(Locale.CHINA, "每天最大使用时间：%s",
                         TimeFormat.human(minutes * 60000L)));
             }
         });
@@ -73,51 +78,64 @@ public class LimitDialog {
         // ---- 冷却间隔
         TextView tvCooldown = new TextView(ctx);
         tvCooldown.setTextSize(16);
-        tvCooldown.setPadding(0, dp(ctx, 20), 0, 0);
+        tvCooldown.setPadding(0, dp2px(ctx, 20), 0, 0);
         tvCooldown.setTextColor(ctx.getColor(R.color.text_primary));
-        SeekBar sbCool = new SeekBar(ctx);
+        SeekBar sbCool = new SeekBar(ctx);          // 滑动条组件
         sbCool.setMax(COOLDOWN_CHOICES.length - 1);
 
         int coolIdx = nearestCooldownIndex(rule.cooldownMs);
         sbCool.setProgress(coolIdx);
-        tvCooldown.setText(String.format(Locale.CHINA, "强制关闭后，至少间隔：%s 才能再次打开",
+        tvCooldown.setText(String.format(Locale.CHINA, "冷静时间（单次使用后）：%s",
                 TimeFormat.human(COOLDOWN_CHOICES[coolIdx] * 60000L)));
 
+        // 滑动动作监听器
         sbCool.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 tvCooldown.setText(String.format(Locale.CHINA,
-                        "强制关闭后，至少间隔：%s 才能再次打开",
+                        "冷静时间（单次使用后）：%s",
                         TimeFormat.human(COOLDOWN_CHOICES[progress] * 60000L)));
             }
         });
 
+
+        // =============== 文字说明 =============== //
         TextView hint = new TextView(ctx);
         hint.setTextSize(12);
         hint.setTextColor(ctx.getColor(R.color.text_secondary));
-        hint.setPadding(0, dp(ctx, 16), 0, 0);
+        hint.setPadding(0, dp2px(ctx, 16), 0, 0);
         hint.setText(R.string.dialog_hint);
 
+
+        // 将组件添加到LinearLayout进行布局（必须，这里决定了组件排列的先后顺序）
         root.addView(tvLimit);
         root.addView(sbLimit);
         root.addView(tvCooldown);
         root.addView(sbCool);
         root.addView(hint);
 
+        // 创建对话框对象
         Dialog dlg = new MaterialAlertDialogBuilder(ctx)
+                // 标题：目标App名称
                 .setTitle(rule.appLabel == null ? rule.packageName : rule.appLabel)
+                // 对话框内容控件
                 .setView(root)
+                // 保存按钮
                 .setPositiveButton(R.string.save, (d, w) -> {
+                    // 将新的规则保存
                     Rule updated = new Rule(rule.packageName, rule.appLabel,
                             (LIMIT_MIN + sbLimit.getProgress() * LIMIT_STEP) * 60000L,
                             COOLDOWN_CHOICES[sbCool.getProgress()] * 60000L);
                     updated.enabled = rule.enabled;
                     onSaved.onSaved(updated);
                 })
+                // 取消按钮
                 .setNegativeButton(android.R.string.cancel, null)
+                // 移除按钮
                 .setNeutralButton(R.string.delete, (d, w) -> {
                     if (onDelete != null) onDelete.onDelete(rule);
                 })
+
                 .create();
         dlg.show();
     }

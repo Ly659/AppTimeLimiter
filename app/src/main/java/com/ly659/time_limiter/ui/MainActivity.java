@@ -201,6 +201,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 显示规则编辑弹窗。
+     * <br>注：此方法用于给已经添加到限制列表的App修改配置，而不是新增配置。
+     * @param rule 默认配置
+     */
     private void showEditDialog(Rule rule) {
         String targetPkg = rule.packageName;
         String targetLabel = rule.appLabel;
@@ -231,14 +236,17 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        // 从“选择应用”Activity跳转回来：添加新的限制应用
         if (requestCode == REQ_ADD_APP && resultCode == RESULT_OK && data != null) {
             String pkg = data.getStringExtra(AppPickerActivity.EXTRA_PKG);
             String label = data.getStringExtra(AppPickerActivity.EXTRA_LABEL);
             if (pkg != null) {
                 Rule existing = repo.findRule(pkg);
                 if (existing != null) {
+                    // 1. 已经添加过的应用：编辑规则
                     showEditDialog(existing);
                 } else {
+                    // 2. 新添加的应用：新增规则
                     Rule r = new Rule(pkg, label == null ? pkg : label,
                             30 * 60 * 1000L, 10 * 60 * 1000L);
                     LimitDialog.show(this, r, updated -> {
