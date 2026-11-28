@@ -248,7 +248,8 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     // 2. 新添加的应用：新增规则
                     Rule r = new Rule(pkg, label == null ? pkg : label,
-                            30 * 60 * 1000L, 10 * 60 * 1000L);
+                            30 * 60 * 1000L,
+                            10 * 60 * 1000L, 15 * 60 * 1000L);     // 新应用的默认值
                     LimitDialog.show(this, r, updated -> {
                         repo.addOrUpdateRule(updated);
                         refresh();

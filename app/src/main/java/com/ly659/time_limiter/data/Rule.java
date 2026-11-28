@@ -13,20 +13,28 @@ public class Rule {
     public String packageName;
     /** 显示名（缓存，避免每次重新查询） */
     public String appLabel;
-    /** 每天允许使用的总时长（毫秒） */
+
+    // ======================================== //
+    /** 每天允许使用的最大总时长（毫秒） */
     public long dailyLimitMs;
+    /** 单次使用的最大时长，超过时长后强制关闭（毫秒） */
+    public long onceLimitMs;
     /** 强制关闭后，多久之内不允许再次打开（毫秒） */
     public long cooldownMs;
+    // ======================================== //
+
+    /** 是否开启对该app的限制 **/
     public boolean enabled = true;
 
     public Rule() {
     }
 
-    public Rule(String packageName, String appLabel, long dailyLimitMs, long cooldownMs) {
+    public Rule(String packageName, String appLabel, long dailyLimitMs, long cooldownMs, long onceLimitMs) {
         this.packageName = packageName;
         this.appLabel = appLabel;
         this.dailyLimitMs = dailyLimitMs;
         this.cooldownMs = cooldownMs;
+        this.onceLimitMs = onceLimitMs;
         this.enabled = true;
     }
 
@@ -36,6 +44,7 @@ public class Rule {
         o.put("appLabel", appLabel);
         o.put("dailyLimitMs", dailyLimitMs);
         o.put("cooldownMs", cooldownMs);
+        o.put("onceLimitMs", onceLimitMs);
         o.put("enabled", enabled);
         return o;
     }
@@ -46,6 +55,7 @@ public class Rule {
         r.appLabel = o.optString("appLabel");
         r.dailyLimitMs = o.optLong("dailyLimitMs", 30 * 60 * 1000L);
         r.cooldownMs = o.optLong("cooldownMs", 10 * 60 * 1000L);
+        r.onceLimitMs = o.optLong("onceLimitMs", 0);
         r.enabled = o.optBoolean("enabled", true);
         return r;
     }

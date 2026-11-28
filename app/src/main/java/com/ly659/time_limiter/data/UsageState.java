@@ -8,11 +8,11 @@ public class UsageState {
     /** 属于哪一天，格式 yyyyMMdd */
     public String day;
     /** 今天已累计使用时长（毫秒） */
-    public long usedMs;
-    /** 冷却结束时间戳（0 表示没有冷却） */
-    public long cooldownUntil;
-    /** 本轮计时开始的时间戳，0 表示当前没在计时 */
-    public long sessionStart;
+    public long usedMs = 0;
+    ///冷静期结束的时间戳（0表示当前不在冷静期）
+    public long cooldownUntil = 0;
+    /// 上次冷却结束时，应用的usedMs
+    public long usedMs_lastCooldownEnded = 0;
 
     public UsageState(String day) {
         this.day = day;
@@ -30,5 +30,16 @@ public class UsageState {
      */
     public long remainingCooldown(long now) {
         return Math.max(0, cooldownUntil - now);
+    }
+
+    /**
+     * 获取当前是否已经用完了单次的使用时长。
+     * @param onceLimitMs 单次限制使用时长（毫秒）
+     * @return 是否已用完单次时长
+     */
+    public boolean isOnceUsedUp(long onceLimitMs) {
+        return usedMs_lastCooldownEnded == 0 ?
+                usedMs >= onceLimitMs :
+                usedMs - usedMs_lastCooldownEnded >= onceLimitMs;
     }
 }
