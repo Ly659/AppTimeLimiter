@@ -90,10 +90,31 @@ public class LimitDialog {
             }
         });
 
-        // ---- 冷却间隔
-        TextView tvCooldown = new TextView(ctx);
+        // ========== 单次可用时长 滑动条 ========== //
+        TextView tvOnceLimit = new TextView(ctx);
+        tvOnceLimit.setTextSize(16);
+        tvOnceLimit.setTextColor(ctx.getColor(R.color.text_primary));
+
+        SeekBar sbOnceLimit = new SeekBar(ctx);
+        sbOnceLimit.setMax(ONCE_LIMIT_CHOICES.length - 1);
+
+        int onceIdx = nearestOnceLimitIndex(rule.onceLimitMs);
+        sbOnceLimit.setProgress(onceIdx);       // 设置滑动条位置（接近默认值的位置）
+        tvOnceLimit.setText(String.format(Locale.CHINA, "单次最大使用时间：%s",
+                TimeFormat.human(ONCE_LIMIT_CHOICES[onceIdx] * 60000L)));
+
+        // 滑动动作监听器
+        sbOnceLimit.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int i, boolean b) {
+                tvOnceLimit.setText(String.format(Locale.CHINA, "单次最大使用时间：%s",
+                        TimeFormat.human(ONCE_LIMIT_CHOICES[i] * 60000L)));
+            }
+        });
+
+        // ========== 冷却期时长 滑动条 ========== //
+        TextView tvCooldown = new TextView(ctx);    // 文字组件
         tvCooldown.setTextSize(16);
-        tvCooldown.setPadding(0, dp2px(ctx, 20), 0, 0);
         tvCooldown.setTextColor(ctx.getColor(R.color.text_primary));
         SeekBar sbCool = new SeekBar(ctx);          // 滑动条组件
         sbCool.setMax(COOLDOWN_CHOICES.length - 1);
@@ -125,6 +146,8 @@ public class LimitDialog {
         // 将组件添加到LinearLayout进行布局（必须，这里决定了组件排列的先后顺序）
         root.addView(tvLimit);
         root.addView(sbLimit);
+        root.addView(tvOnceLimit);
+        root.addView(sbOnceLimit);
         root.addView(tvCooldown);
         root.addView(sbCool);
         root.addView(hint);
@@ -139,8 +162,9 @@ public class LimitDialog {
                 .setPositiveButton(R.string.save, (d, w) -> {
                     // 将新的规则保存
                     Rule updated = new Rule(rule.packageName, rule.appLabel,
-                            (LIMIT_MIN + sbLimit.getProgress() * LIMIT_STEP) * 60000L,
-                            COOLDOWN_CHOICES[sbCool.getProgress()] * 60000L);
+                            (LIMIT_MIN + (long) sbLimit.getProgress() * LIMIT_STEP) * 60000L,
+                            COOLDOWN_CHOICES[sbCool.getProgress()] * 60000L,
+                            ONCE_LIMIT_CHOICES[sbOnceLimit.getProgress()] * 60000L);
                     updated.enabled = rule.enabled;
                     onSaved.onSaved(updated);
                 })
@@ -166,6 +190,25 @@ public class LimitDialog {
         long bestDiff = Long.MAX_VALUE;
         for (int i = 0; i < COOLDOWN_CHOICES.length; i++) {
             long diff = Math.abs(COOLDOWN_CHOICES[i] - minutes);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 传入一个毫秒值，返回在候选挡位列表中最接近它的那个挡位。
+     * @param ms 毫秒值
+     * @return 挡位序号（1， 2， 3……）
+     */
+    private static int nearestOnceLimitIndex(long ms) {
+        long minutes = Math.max(1, Math.round(ms / 60000.0));
+        int best = 0;
+        long bestDiff = Long.MAX_VALUE;
+        for (int i = 0; i < ONCE_LIMIT_CHOICES.length; i++) {
+            long diff = Math.abs(ONCE_LIMIT_CHOICES[i] - minutes);
             if (diff < bestDiff) {
                 bestDiff = diff;
                 best = i;
