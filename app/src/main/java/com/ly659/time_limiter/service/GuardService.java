@@ -498,21 +498,53 @@ public class GuardService extends Service {
 
     // ---------------------------------------------------------------- 拦截
 
+    /**
+     * 当App达到使用限制（单次时间用完，或者当日时间全部用完）时，调用此方法。
+     * @param pkg 该App的包名
+     * @param rule 该App的限制策略
+     */
     private void onLimitReached(String pkg, Rule rule) {
-        long cooldownMs = Math.max(0, rule.cooldownMs);
-        repo.setCooldown(this, pkg, System.currentTimeMillis() + cooldownMs);
+        // 获取目标App的使用状态（剩余时间等）
+        UsageState st = repo.getState(this, pkg);
         String label = currentLabel != null ? currentLabel : AppInfoUtil.getLabel(this, pkg);
 
+        // 判断：当前是否已经用完单日最大时长
+        if (st.usedMs < rule.dailyLimitMs) {
+            // 1. 尚未用完：进入冷静期
+            long cooldownMs = Math.max(0, rule.cooldownMs);
+            repo.setCooldown(this, pkg, System.currentTimeMillis() + cooldownMs);
+            kickApp(pkg);
+
+            // 冷却期 弹出式通知
+            NotificationHelper.showTimeUpNotification(this, pkg, label, cooldownMs);
+
+            // 冷静期 常驻通知
+            Notification coolDownNotify = NotificationHelper.buildCoolDownNotification
+                    (this, label, rule.cooldownMs, st.remainingCooldown(System.currentTimeMillis()));
+            try {
+                android.app.NotificationManager nm =
+                        (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(NotificationHelper.getNewCoolDownNotificationID(pkg), coolDownNotify);
+
+            } catch (Exception e) {
+                Log.e(TAG, "cooldown notify failed", e);
+            }
+
+            Log.i(TAG, "limit reached: " + pkg + ", cooldown=" + cooldownMs);
+
+        } else {
+            // 2. 已经用完：直接踢出App，明天再来
+            kickApp(pkg);
+            NotificationHelper.showTimeUpNotification(this, pkg, label);
+            NotificationHelper.removeCooldownNotification(this, pkg);     // 尝试删除冷却期通知（没什么用，已移除也没关系）
+            Log.i(TAG, "limit reached: " + pkg + ", All time used up.");
+        }
+
         // 先把本轮用量刷盘
-        commitUsage();
-        clearSession();
-        lastBlockAt = System.currentTimeMillis();
+        commitUsage();      // 提交App使用时长
+        clearSession();     // 复位
         updateNotification();
 
-        kickApp(pkg);
-        showTimeUpDialog(label, pkg, cooldownMs);
-        NotificationHelper.showTimeUpNotification(this, pkg, label, cooldownMs);
-        Log.i(TAG, "limit reached: " + pkg + ", cooldown=" + cooldownMs);
     }
 
     /**
