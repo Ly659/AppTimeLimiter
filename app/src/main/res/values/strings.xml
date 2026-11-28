@@ -46,8 +46,8 @@
     <string name="notif_remaining">今日剩余 %1$s</string>
     <string name="action_finish_early">结束使用</string>
     <string name="notif_timeup_title">使用时间已用完</string>
-    <string name="notif_timeup_text">%1$s 今日额度已用完，已自动关闭</string>
-    <string name="notif_timeup_text_cooldown">%1$s 今日额度已用完，需等待 %2$s</string>
+    <string name="notif_timeup_text">%1$s 单次使用时长已用完，已自动关闭</string>
+    <string name="notif_timeup_text_cooldown">%1$s 单次使用时长已用完，需等待 %2$s 方能继续使用</string>
 
     <!-- 弹窗 -->
     <string name="i_know">我知道了</string>
