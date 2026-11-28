@@ -87,11 +87,6 @@ public class GuardService extends Service {
     private String lastForeground;
 
     private View overlayView;
-    private boolean handlerInitPermission;
-    /** 用户是否已手动关掉超时弹窗（避免每轮 tick 重复弹出） */
-    private boolean overlayUserClosed;
-    /** 上一次真正发起拦截的时间，用于限制重复触发 */
-    private long lastBlockAt;
 
     public static boolean isRunning() {
         return isRunning;
@@ -362,7 +357,6 @@ public class GuardService extends Service {
         currentLabel = null;
         sessionStartElapsed = 0;
         lastLoggedUsageMs = 0;
-        overlayUserClosed = false;
     }
 
     /** 返回手机是否处于亮屏状态。 */
@@ -525,9 +519,6 @@ public class GuardService extends Service {
     private void forceKick(String pkg, Rule rule) {
         if (pkg.equals(currentPkg)) clearSession();
         kickApp(pkg);
-        long now = System.currentTimeMillis();
-        if (now - lastBlockAt < 4000) return; // 4 秒内的重复触发忽略
-        lastBlockAt = now;
 
         long remain = repo.getState(this, pkg).remainingCooldown(now);
         String label = rule != null && rule.appLabel != null
@@ -568,92 +559,7 @@ public class GuardService extends Service {
             String label = currentLabel;
             clearSession();
             updateNotification();
-            if (userTriggered) {
-                kickApp(pkg);
-                NotificationHelper.showTimeUpNotification(this, pkg, label,
-                        rule == null ? 0 : rule.cooldownMs);
-            }
-        }
-    }
 
-    // ---------------------------------------------------------------- 弹窗
-
-    private boolean canDrawOverlay() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
-        return Settings.canDrawOverlays(this);
-    }
-
-    /**
-     * 超时提醒弹窗。
-     * Android 10+ 后台无法直接 startActivity，因此：
-     * - 有悬浮窗权限：用 WindowManager 直接显示弹窗（体验最好）
-     * - 否则：发高优先级通知 + 尝试 startActivity（部分 ROM 允许）
-     */
-    private void showTimeUpDialog(String appLabel, String pkg, long cooldownMs) {
-        String title = appLabel + " 使用时间已用完";
-        String msg = cooldownMs > 0
-                ? "已为你退出该应用。请等待 " + TimeFormat.human(cooldownMs) + "后再使用。"
-                : "已为你退出该应用。今日额度已用完，明天再来吧。";
-
-        if (canDrawOverlay()) {
-            showOverlay(title, msg, R.drawable.ic_timeup_bg);
-        } else {
-            try {
-                Intent i = new Intent(this, MainActivity.class);
-                i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                i.putExtra("focus_pkg", pkg);
-                i.putExtra("over_limit", true);
-                startActivity(i);
-            } catch (Exception e) {
-                Log.w(TAG, "cannot start activity from background: " + e.getMessage());
-            }
-        }
-    }
-
-    private void showCooldownDialog(String appLabel, long remainMs) {
-        showOverlay(appLabel + " 已被限制",
-                "还需等待 " + TimeFormat.human(remainMs) + " 才能再次使用。", 0);
-    }
-
-    private void showOverlay(String title, String message, int bgRes) {
-        if (!canDrawOverlay()) {
-            // 没有悬浮窗权限时降级为通知，避免静默失败
-            NotificationHelper.showTimeUpNotification(this, null, title, 0);
-            return;
-        }
-        if (overlayView != null) dismissOverlay();
-        try {
-            LayoutInflater inflater = LayoutInflater.from(this);
-            View v = inflater.inflate(R.layout.overlay_timeup,
-                    new android.widget.FrameLayout(this), false);
-            ((TextView) v.findViewById(R.id.overlay_title)).setText(title);
-            ((TextView) v.findViewById(R.id.overlay_message)).setText(message);
-            v.findViewById(R.id.overlay_ok).setOnClickListener(x -> {
-                overlayUserClosed = true;
-                dismissOverlay();
-            });
-
-            int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                    : WindowManager.LayoutParams.TYPE_PHONE;
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    type,
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.CENTER;
-            // 左右留出边距，让圆角卡片浮在屏幕中央
-            lp.width = Math.round(getResources().getDisplayMetrics().widthPixels * 0.88f);
-            if (bgRes != 0) v.setBackgroundResource(bgRes);
-            windowManager.addView(v, lp);
-            overlayView = v;
-
-            handler.postDelayed(this::dismissOverlay, 8000);
-        } catch (Exception e) {
-            Log.e(TAG, "overlay failed", e);
-        }
-    }
 
     private void dismissOverlay() {
         if (overlayView != null) {
@@ -663,10 +569,6 @@ public class GuardService extends Service {
             }
             overlayView = null;
         }
-    }
-
-    private void checkHandlerInitPermission() {
-        handlerInitPermission = hasUsageStatsPermission(this);
     }
 
     /** 静态工具：是否已获得“使用情况访问权限” */
@@ -693,8 +595,4 @@ public class GuardService extends Service {
         }
     }
 
-    /** 供 UI 查询：当前服务是否具备使用情况权限（实时检测，用户授权后无需重启服务） */
-    public boolean hasUsagePermission() {
-        return hasUsageStatsPermission(this);
-    }
 }
