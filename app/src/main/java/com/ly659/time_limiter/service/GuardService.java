@@ -59,8 +59,8 @@ public class GuardService extends Service {
 
     /** 前台检测App剩余时间的轮询间隔 */
     private static final long POLL_INTERVAL_MS = 700;
-    /** 通知刷新间隔（秒级） */
-    private static final long NOTIFY_INTERVAL_MS = 1000;
+    /** 通知刷新间隔（毫秒） */
+    private static final long NOTIFY_INTERVAL_MS = 5000;
     /** 一次 tick 中最多计入的时长，防止休眠唤醒后被一次性计入 */
     private static final long MAX_TICK_MS = 3000;
     /** 与 UsageStats 对账的时间窗口（必须大于对账间隔 15s） */
@@ -69,16 +69,17 @@ public class GuardService extends Service {
     /** 标记此服务是否启动。
      * 仅第一次启动服务前（没有被杀掉重新启动）以及服务销毁后，此值为假。 */
     private static volatile boolean isRunning = false;
-
     private Handler handler;
     private LimitRepository repo;
     private UsageStatsManager usm;
     private ActivityManager am;
     private WindowManager windowManager;
 
-    /** 当前正在使用的目标 App 包名（null 表示没有） */
+    /// 当前正在使用的目标 App 包名（null 表示没有）
     private String currentPkg;
+    /// 当前正在使用的目标 App 显示名称
     private String currentLabel;
+    /// 从系统开机到会话开始的时间（毫秒）
     private long sessionStartElapsed;
     private long lastRealignMs;
     private long lastNotifyMs;
