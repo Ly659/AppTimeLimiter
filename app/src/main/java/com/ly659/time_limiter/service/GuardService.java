@@ -136,9 +136,9 @@ public class GuardService extends Service {
             stopSelfSafely();
             return START_NOT_STICKY;
         }
-        // 结束当前会话（用户手动选择停止被限制的App使用）
+        // 结束当前会话（用户手动点击“结束使用”）
         if (ACTION_FINISH_SESSION.equals(action)) {
-            finishCurrentSession(true);
+            finishCurrentSession();
             return START_STICKY;
         }
 
@@ -544,21 +544,27 @@ public class GuardService extends Service {
         if (pkg != null) lastForeground = null; // 触发下一轮重新判定
     }
 
-    /** 调用此方法，提前结束本轮后台服务（用户点了通知栏的“结束使用” ）
-     * @param userTriggered 该操作是否由用户触发
+    /**
+     * 调用此方法，提前结束本轮后台服务（用户点了通知栏的“结束使用” ）
      */
-    private void finishCurrentSession(boolean userTriggered) {
+    private void finishCurrentSession() {
         if (currentPkg != null) {
             commitUsage();
             String pkg = currentPkg;
             Rule rule = repo.findRule(pkg);
-            if (userTriggered && rule != null) {
-                // 手动结束后立即进入冷却，避免“点一下就继续玩”
+            if (rule != null) {
+                // 手动结束后立即进入冷静期
                 repo.setCooldown(this, pkg, System.currentTimeMillis() + rule.cooldownMs);
             }
             String label = currentLabel;
             clearSession();
             updateNotification();
+
+            kickApp(pkg);
+            NotificationHelper.showTimeUpNotification(this, pkg, label,
+                    rule == null ? 0 : rule.cooldownMs);
+        }
+    }
 
 
     private void dismissOverlay() {
