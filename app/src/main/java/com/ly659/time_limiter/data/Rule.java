@@ -5,7 +5,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 此类的实例用于存储单个被限制 App 的配置。
+ * 此类的实例用于存储单个被限制 App 的配置。<br>
+ * 此类还含有多个静态方法，可以用于实现JSON和Rule对象的相互转换等功能。
  */
 public class Rule {
 

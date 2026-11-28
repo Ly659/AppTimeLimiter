@@ -56,11 +56,13 @@ public class NotificationHelper {
     }
 
     /**
-     * 构建后台守护常驻通知。
+     * 构建后台守护常驻通知。此通知有以下2种显示：<br>
+     * - 常规通知：显示“当前没有被限制的应用”<br>
+     * - 剩余时长通知：显示当前应用的剩余使用时长<br>
      *
      * @param appLabel   当前正在使用的目标 App 名称
      * @param remaining  剩余时长（毫秒）
-     * @param total      今日总额度（毫秒）
+     * @param total      总时长（毫秒）
      * @param limitShown 秒级刷新模式（true 显示 mm:ss）
      */
     public static Notification buildGuardNotification(Context ctx, String appLabel,

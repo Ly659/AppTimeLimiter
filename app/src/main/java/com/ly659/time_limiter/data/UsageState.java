@@ -1,7 +1,7 @@
 package com.ly659.time_limiter.data;
 
 /**
- * 单个 App 在「当前这一天」的使用状态。
+ * 此类的实例用于封装单个 App 在当前这一天的使用状态。
  */
 public class UsageState {
 
@@ -22,6 +22,12 @@ public class UsageState {
         return cooldownUntil > now;
     }
 
+    /**
+     * 获取现在距离冷静期结束的时间（单位：毫秒）。
+     * <br>注：若现在冷静期已结束，返回0。
+     * @param now 现在的时间戳
+     * @return 距离冷静期结束的时间
+     */
     public long remainingCooldown(long now) {
         return Math.max(0, cooldownUntil - now);
     }

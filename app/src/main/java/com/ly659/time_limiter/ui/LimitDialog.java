@@ -27,6 +27,13 @@ public class LimitDialog {
         void onDelete(Rule rule);
     }
 
+    /**
+     * 显示限制规则编辑弹窗。若使用此重载，则移除按钮没有任何作用（onDelete为null）。
+     * @param ctx 上下文
+     * @param rule 默认的规则配置（用于设置滑动条的默认位置）
+     * @param onSaved 回调接口，保存配置时调用
+     * @see LimitDialog#show(Context, Rule, OnSaved, OnDelete) 查看此方法的另一个重载。
+     */
     public static void show(Context ctx, Rule rule, OnSaved onSaved) {
         show(ctx, rule, onSaved, null);
     }
@@ -46,6 +53,14 @@ public class LimitDialog {
     };
 
 
+    /**
+     * 显示限制规则编辑弹窗。
+     * @param ctx 上下文
+     * @param rule 默认的规则配置（用于设置滑动条的默认位置）
+     * @param onSaved 回调接口，保存配置时调用
+     * @param onDelete 回调接口，移除应用时调用
+     * @see LimitDialog#show(Context, Rule, OnSaved) 查看此方法的另一个重载。
+     */
     public static void show(Context ctx, Rule rule, OnSaved onSaved, OnDelete onDelete) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -140,6 +155,11 @@ public class LimitDialog {
         dlg.show();
     }
 
+    /**
+     * 传入一个毫秒值，返回在候选挡位列表中最接近它的那个挡位。
+     * @param ms 毫秒值
+     * @return 挡位序号（1， 2， 3……）
+     */
     private static int nearestCooldownIndex(long ms) {
         long minutes = Math.max(1, Math.round(ms / 60000.0));
         int best = 0;
