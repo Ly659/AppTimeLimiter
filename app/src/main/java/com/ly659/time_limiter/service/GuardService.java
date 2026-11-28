@@ -515,17 +515,19 @@ public class GuardService extends Service {
         Log.i(TAG, "limit reached: " + pkg + ", cooldown=" + cooldownMs);
     }
 
-    /** 冷却期内打开 → 踢出。同一 App 的提醒做节流，避免反复骚扰 */
-    private void forceKick(String pkg, Rule rule) {
+    /**
+     * 在冷静期内打开目标App时，调用此函数，踢出该App并显示通知。
+     */
+    private void coolDownKick(@NonNull String pkg, @NonNull Rule rule) {
         if (pkg.equals(currentPkg)) clearSession();
         kickApp(pkg);
 
-        long remain = repo.getState(this, pkg).remainingCooldown(now);
-        String label = rule != null && rule.appLabel != null
+        // 显示进入冷静期的通知
+        long remain = rule.cooldownMs;
+        String label = rule.appLabel != null
                 ? rule.appLabel : AppInfoUtil.getLabel(this, pkg);
-        if (!overlayUserClosed) {
-            showCooldownDialog(label, remain);
-        }
+        NotificationHelper.showTimeUpNotification(this, null, label, remain);
+
     }
 
     /** 把目标 App 返回到桌面。
