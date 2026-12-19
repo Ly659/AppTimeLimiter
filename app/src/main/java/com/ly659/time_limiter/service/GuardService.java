@@ -10,30 +10,22 @@ import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.util.Log;
-import android.view.Gravity;
-import android.view.LayoutInflater;
-import android.view.View;
 import android.view.WindowManager;
-import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.ly659.time_limiter.R;
 import com.ly659.time_limiter.data.LimitRepository;
 import com.ly659.time_limiter.data.Rule;
 import com.ly659.time_limiter.data.UsageState;
-import com.ly659.time_limiter.ui.MainActivity;
 import com.ly659.time_limiter.util.AppInfoUtil;
 import com.ly659.time_limiter.util.NotificationHelper;
-import com.ly659.time_limiter.util.TimeFormat;
 
 /**
  * 后台守护服务，该服务包括本软件的核心功能。<br>
