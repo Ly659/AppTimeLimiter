@@ -238,15 +238,7 @@ public class GuardService extends Service {
         String fg = isScreenOn ? getForegroundPackage() : null;
 
         // 1. 累计用量
-        if (currentPkg != null && isScreenOn) {
-            long elapsed = SystemClock.elapsedRealtime();
-            long tickMs = elapsed - sessionStartElapsed;
-            if (tickMs < 0) tickMs = 0;
-            tickMs = Math.min(tickMs, MAX_TICK_MS);
-            if (tickMs > 0) {
-                repo.addUsage(this, currentPkg, tickMs);
-            }
-            sessionStartElapsed = elapsed;
+        commitUsage();
 
             // 每 15 秒做一次与 UsageStats 的对账，修正轮询误差
             if (now - lastRealignMs > 15000) {
