@@ -114,7 +114,6 @@ public class GuardService extends Service {
         usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
         am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-        checkHandlerInitPermission();
     }
 
     @Override
@@ -214,7 +213,8 @@ public class GuardService extends Service {
         @Override
         public void run() {
             try {
-                tick();
+                checkOnce();
+                Log.i(TAG, "tick once");
             } catch (Exception e) {
                 Log.e(TAG, "tick error", e);
             }
@@ -224,7 +224,7 @@ public class GuardService extends Service {
         }
     };
 
-    private void tick() {
+    private void checkOnce() {
         long now = System.currentTimeMillis();
         boolean isScreenOn = isScreenOn();
 
@@ -233,13 +233,18 @@ public class GuardService extends Service {
             if (currentPkg != null) {
                 sessionStartElapsed = SystemClock.elapsedRealtime();
             }
+            Log.i(TAG, "Screen isn't on");
+            return;
         }
 
-        String fg = isScreenOn ? getForegroundPackage() : null;
+        // ========== 以下是没有熄屏时执行的代码 ========== //
+        String fg = getForegroundPackage();
+        if (fg == null) return;
 
         // 1. 累计用量
         commitUsage();
 
+        if (currentPkg != null) {
             // 每 15 秒做一次与 UsageStats 的对账，修正轮询误差
             if (now - lastRealignMs > 15000) {
                 realignWithUsageStats(now);
@@ -247,40 +252,79 @@ public class GuardService extends Service {
             }
         }
 
-        // 2. 前台应用变化（用户切换应用）的处理
-        if (fg != null && !fg.equals(lastForeground)) {
+        // 判断是否该踢出App
+        Rule fgRule = repo.findRule(fg);
+        if (fgRule != null && fgRule.enabled) {
+
+            // 用完了单日时长后发现目标App启动：直接踢出
+            if (currentPkg != null) {
+                Rule rule = repo.findRule(currentPkg);
+                if (rule != null) {
+                    UsageState st = repo.getState(this, currentPkg);
+                    if (st.usedMs >= rule.dailyLimitMs) {
+                        onLimitReached(currentPkg, rule);
+                        return;
+                    }
+                }
+            }
+
+            UsageState fgState = repo.getState(this, fg);
+
+            // 冷静期刚刚结束：保存此刻的usedMs
+            if (fgState.cooldownUntil > 0 && !fgState.isCoolingDown(now)) {
+                Log.i(TAG, "Cooldown over");
+                repo.clearCooldown(this, fg);       // 结束冷静
+                fgState.usedMs_lastCooldownEnded = fgState.usedMs;
+                NotificationHelper.removeCooldownNotification(this, fg);     // 删除冷却期通知
+                //fgState.cooldownUntil = 0;    // 复位冷静时间，保证每次冷静期结束只执行一次此if分支 clearCooldown已经实现
+
+                Log.i(TAG,  fg + " cooldown over");
+            }
+            // 冷却期内发现目标App启动：直接踢出
+            else if (fgState.isCoolingDown(now)) {
+                if (!fg.equals(currentPkg)) currentLabel = fgRule.appLabel;
+                coolDownKick(fg, fgRule);
+                return;
+            }
+            // 达到单次的使用时长：关闭App，进入冷静期；冷静期过后才能继续使用
+            else if (fgState.isOnceUsedUp(fgRule.onceLimitMs)) {
+                //kickApp(fg);
+                onLimitReached(fg, fgRule);
+
+            }
+        }
+
+        // 前台应用变化（用户切换应用）的处理逻辑
+        if (!fg.equals(lastForeground)) {
             onForegroundChanged(fg);
             lastForeground = fg;
         }
 
-        // 3. 判断是否该拦截
-        // 冷却期内任何时刻再次看到目标 App 都要直接踢出
-        if (fg != null) {
-            Rule fgRule = repo.findRule(fg);
-            if (fgRule != null && fgRule.enabled) {
-                UsageState fgState = repo.getState(this, fg);
-                if (fgState.isCoolingDown(now)) {
-                    if (!fg.equals(currentPkg)) currentLabel = fgRule.appLabel;
-                    forceKick(fg, fgRule);
-                    return;
-                }
-            }
-        }
-        if (currentPkg != null) {
-            Rule rule = repo.findRule(currentPkg);
-            if (rule != null) {
-                UsageState st = repo.getState(this, currentPkg);
-                if (st.usedMs >= rule.dailyLimitMs) {
-                    onLimitReached(currentPkg, rule);
-                    return;
-                }
-            }
-        }
-
-        // 4. 刷新通知（秒级）
+        // 4. 刷新通知显示
         if (now - lastNotifyMs >= NOTIFY_INTERVAL_MS) {
             lastNotifyMs = now;
+
+            // 常驻通知
             updateNotification();
+            // 冷却通知（若有）
+            if (NotificationHelper.ID_COOLDOWN == null) return;     // 没有一个应用在冷静
+
+            for (String appPkg : NotificationHelper.ID_COOLDOWN.keySet()) {
+                Rule appRule = repo.findRule(appPkg);
+                UsageState appState = repo.getState(this, appPkg);
+
+                if (appState.remainingCooldown(now) == 0) Log.i(TAG, appState.cooldownUntil + " &&& "+ appState.usedMs + " &&& "+ appState.usedMs_lastCooldownEnded  + " &&& " + now);
+                Notification appNotify = NotificationHelper.buildCoolDownNotification
+                        (this, appRule.appLabel, appRule.cooldownMs, appState.remainingCooldown(now));
+                try {
+                    android.app.NotificationManager nm = (android.app.NotificationManager)
+                            getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null)
+                        nm.notify(NotificationHelper.getNewCoolDownNotificationID(appPkg), appNotify);
+                } catch (Exception e) {
+                    Log.e(TAG, "cooldown notify refresh failed", e);
+                }
+            }
         }
     }
 
@@ -289,6 +333,8 @@ public class GuardService extends Service {
      * @param fg 切换后，新前台应用的包名
      */
     private void onForegroundChanged(String fg) {
+        Log.i(TAG, "onForegroundChanged");
+
         // 尝试获取该新前台App的限制规则
         Rule rule = repo.findRule(fg);
         boolean target = rule != null && rule.enabled;
@@ -311,16 +357,19 @@ public class GuardService extends Service {
 
         // （1）冷却期内打开 → 立即踢出
         if (st.isCoolingDown(now)) {
-            forceKick(fg, rule);
             return;
         }
         // （2）今日额度已用尽 → 立即踢出
         if (st.usedMs >= rule.dailyLimitMs) {
-            onLimitReached(fg, rule);
             return;
         }
 
-        // （3）还有剩余使用时间：继续开始计时
+        // （3）用完单次时长：立即踢出
+        if (st.isOnceUsedUp(rule.onceLimitMs)) {
+            return;
+        }
+
+        // （4）还有剩余使用时间：开始继续计时
         if (currentPkg != null && !currentPkg.equals(fg)) {
             commitUsage();
         }
