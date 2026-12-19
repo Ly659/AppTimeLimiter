@@ -85,8 +85,7 @@ public class GuardService extends Service {
     private long lastNotifyMs;
     private long lastLoggedUsageMs;
     private String lastForeground;
-
-    private View overlayView;
+    
 
     public static boolean isRunning() {
         return isRunning;
@@ -177,7 +176,6 @@ public class GuardService extends Service {
         if (currentPkg != null) {
             commitUsage();
         }
-        dismissOverlay();
         Log.i(TAG, "service destroyed");
         super.onDestroy();
     }
@@ -207,7 +205,6 @@ public class GuardService extends Service {
     private void stopSelfSafely() {
         if (currentPkg != null) commitUsage();
         isRunning = false;
-        dismissOverlay();
         NotificationHelper.cancel(this, NotificationHelper.ID_GUARD);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -304,7 +301,7 @@ public class GuardService extends Service {
     }
 
     /**
-     * 用户切换前台应用时（例如：从桌面打开App，或切到后台等）的判断和处理逻辑。
+     * 此方法负责在用户切换前台应用时（例如：从桌面打开App，或切到后台等），开始或停止计时。
      * @param fg 切换后，新前台应用的包名
      */
     private void onForegroundChanged(String fg) {
@@ -433,7 +430,9 @@ public class GuardService extends Service {
         }
     }
 
-    /** 取当前前台应用包名 */
+    /** 取当前前台应用包名。
+     * @return 当前前台应用包名。若系统不兼容，可能返回 null。
+     */
     private String getForegroundPackage() {
         // 方式一：UsageStats（Android 5.0+，需要“使用情况访问权限”）
         if (usm != null) {
@@ -477,6 +476,9 @@ public class GuardService extends Service {
 
     // ---------------------------------------------------------------- 通知刷新
 
+    /**
+     * 此方法负责刷新常驻通知栏的剩余时间显示通知。
+     */
     private void updateNotification() {
         Notification n;
         if (currentPkg != null) {
@@ -562,7 +564,7 @@ public class GuardService extends Service {
 
     }
 
-    /** 把目标 App 返回到桌面。
+    /** 把目标App踢出（返回到桌面）的底层逻辑。
      * @param pkg 目标App的包名。
      */
     private void kickApp(String pkg) {
@@ -599,18 +601,7 @@ public class GuardService extends Service {
                     rule == null ? 0 : rule.cooldownMs);
         }
     }
-
-
-    private void dismissOverlay() {
-        if (overlayView != null) {
-            try {
-                windowManager.removeView(overlayView);
-            } catch (Exception ignored) {
-            }
-            overlayView = null;
-        }
-    }
-
+    
     /** 静态工具：是否已获得“使用情况访问权限” */
     public static boolean hasUsageStatsPermission(Context ctx) {
         try {
